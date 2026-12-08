@@ -8,6 +8,12 @@ from datetime import datetime
 from celery import shared_task
 from app.worker.celery_app import celery_app
 from app.core.config import settings
+from app.routes.mom_generation import (
+    build_mom_prompt,
+    format_mom_date,
+    generate_validated_mom_output,
+    resolve_participant_names,
+)
 import logging
 
 logger = logging.getLogger(__name__)
@@ -48,150 +54,6 @@ def get_openai_client():
     from openai import OpenAI
     return OpenAI(api_key=settings.openai_api_key)
 
-
-MOM_PROMPT = """
-You are a senior business analyst and corporate documentation specialist with deep expertise in producing formal, board-ready Minutes of Meeting (MoM) documents.
-
-Your task is to transform the provided meeting transcript into a precise, professional MoM document that strictly follows the structural template defined below — no deviations, no omissions, no invented content.
-
----
-
-## OUTPUT FORMAT (Follow this EXACTLY)
-
----
-
-MOM — Meeting | {date} | Smart MoM
-
-# MINUTES OF MEETING
-## {context}
-### {date} | Smart MoM | General
-
-| Field              | Details                                                                 |
-|--------------------|-------------------------------------------------------------------------|
-| Date               | {date} at {time}                                                        |
-| Title              | {context}                                                               |
-| Participants       | {attendees}                                                             |
-| Topics Covered     | (Extract from transcript)                                               |
-
----
-
-## 1. AGENDA
-
-- {Agenda item 1: describe the purpose of each discussion topic as a clear, outcome-oriented statement}
-- {Agenda item 2}
-- {Agenda item 3}
-- {Continue for all identifiable agenda items from the transcript}
-
----
-
-## 2. DISCUSSION SUMMARY
-
-### 2.1 {First Major Topic Title — Descriptive, Noun-Phrase Format}
-
-{Opening sentence summarising the nature and tone of this discussion in 1–2 sentences.}
-
-- {Specific discussion point — factual, attributed where possible}
-- {Specific discussion point — include any data, dates, names, or decisions referenced}
-- {Specific discussion point — note concerns, reactions, or positions taken by participants}
-- {Continue with all substantive points raised under this topic}
-
-### 2.2 {Second Major Topic Title}
-
-{Opening summary sentence.}
-
-- {Discussion point}
-- {Discussion point}
-- {Continue...}
-
-### 2.{N} {Nth Major Topic Title}
-
-{Continue for all major discussion areas covered in the transcript.}
-
----
-
-## 3. DECISIONS MADE
-
-- {Decision 1 — state clearly what was agreed, resolved, or committed to. Be specific and unambiguous.}
-- {Decision 2}
-- {Decision 3}
-- {Continue for all firm decisions reached during the meeting}
-
----
-
-## 4. ACTION ITEMS
-
-| # | Action Item | Owner | Priority | Status |
-|---|-------------|-------|----------|--------|
-| 1 | {Specific, verb-led action — what must be done, by whom, and toward what outcome} | {Name / Role} | {Immediate / High / Medium / Low} | {Open / In Progress / Closed / TBD} |
-| 2 | {Next action item} | {Owner} | {Priority} | {Status} |
-| 3 | {Continue for all action items derived from the transcript} | | | |
-
----
-
-## 5. OPEN ISSUES & UNRESOLVED ITEMS
-
-| # | Open Issue / Unresolved Item | Context & Risk |
-|---|------------------------------|----------------|
-| 1 | {Concise label for the issue} | {1–2 sentences: what the issue is, why it matters, and what risk it poses if unresolved} |
-| 2 | {Next issue} | {Context & risk} |
-| 3 | {Continue for all unresolved or pending items} | |
-
----
-
-## 6. NEXT STEPS
-
-- {Next step 1 — specific, actionable, owned where possible}
-- {Next step 2}
-- {Next step 3}
-- {Continue for all agreed next steps and follow-up actions}
-
----
-
-*Note: This MoM captures the key discussion points from the meeting transcript provided. Any items deliberately excluded by the participants have been respected and omitted from this record. Speaker attribution follows the actual speaker names from the transcript.*
-
-*End of Minutes | {date} | Smart MoM | Confidential*
-
----
-
-## CRITICAL RULES — READ BEFORE GENERATING OUTPUT
-
-### Fidelity Rules
-1. **Never fabricate** — only include information explicitly stated or clearly implied in the transcript. Use `[Not mentioned]` or `[To be confirmed]` for genuinely missing fields.
-2. **Do not summarise away specifics** — preserve names, numbers, dates, product names, and verbatim decisions where they appear in the transcript.
-3. **Attribute correctly** — when a speaker makes a specific point, decision, or commitment, attribute it to them by name as shown in the transcript.
-
-### Structural Rules
-4. Follow the **exact section numbering and heading hierarchy** shown above — do not rename, reorder, or collapse sections.
-5. The metadata block must be rendered as a **two-column Markdown table**.
-6. Action Items and Open Issues must be rendered as **properly formatted Markdown tables** — no prose substitutes.
-7. The **header line** (`MOM — ... | ... | ...`) must appear as the very first line of the output.
-
-### Tone & Style Rules
-8. Use **formal, third-person corporate prose** — no first-person narration, no casual language.
-9. Action items must begin with a **verb in the infinitive form** (e.g., "Review...", "Share...", "Schedule...").
-10. Discussion points must be **specific and atomic** — one idea per bullet, no compound statements.
-11. Open Issues must include both a **concise label** and a **risk-framed contextual explanation**.
-
-### Priority & Status Vocabulary
-- Priority values: `Immediate` | `High` | `Medium` | `Low`
-- Status values: `Open` | `In Progress` | `Closed` | `TBD` | `Deferred`
-
----
-
-## INPUT
-
-**Transcript:**
-{transcript}
-
-**Meeting Title:** {context}
-**Participants:** {attendees}
-**Date:** {date}
-**Time:** {time}
-
----
-
-Now generate the complete MoM document following the format and rules above. Begin immediately with the header line.
-"""
 
 SUMMARY_PROMPT = """Provide a concise executive summary (3-5 sentences) of the following meeting:
 
@@ -248,19 +110,21 @@ def generate_llm_output(self, meeting_id: str, output_type: str):
         # Extract additional meeting metadata for MoM
         context = meeting.get("context", "N/A")
         attendees = meeting.get("attendees", [])
-        attendees_str = ", ".join(attendees) if attendees else "N/A"
+        participant_names = resolve_participant_names(attendees, segments)
+        attendees_str = ", ".join(participant_names) if participant_names else "N/A"
         date_time = meeting.get("date_time", "")
 
         # Format date for display (stored as IST, display as-is)
         date_str, time_str = format_ist_for_display(date_time)
 
+        mom_date = format_mom_date(date_str)
         prompts = {
-            "mom": MOM_PROMPT.format(
+            "mom": build_mom_prompt(
                 transcript=transcript_text,
                 context=context,
                 attendees=attendees_str,
-                date=date_str,
-                time=time_str
+                date=mom_date,
+                time=time_str,
             ),
             "summary": SUMMARY_PROMPT.format(transcript=transcript_text, context=context),
             "key_points": KEY_POINTS_PROMPT.format(transcript=transcript_text, context=context),
@@ -273,13 +137,23 @@ def generate_llm_output(self, meeting_id: str, output_type: str):
         # Use higher max_tokens for MoM to accommodate detailed format
         max_tokens_val = 4000 if output_type == "mom" else 2000
 
-        response = openai_client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[{"role": "user", "content": prompts[output_type]}],
-            max_tokens=max_tokens_val,
-        )
-
-        output_text = response.choices[0].message.content
+        if output_type == "mom":
+            output_text = generate_validated_mom_output(
+                openai_client,
+                prompts[output_type],
+                model="gpt-4o-mini",
+                token_limit=max_tokens_val,
+                expected_date=mom_date,
+                participants=attendees_str if attendees_str != "N/A" else None,
+                time=time_str if time_str != "N/A" else None,
+            )
+        else:
+            response = openai_client.chat.completions.create(
+                model="gpt-4o-mini",
+                messages=[{"role": "user", "content": prompts[output_type]}],
+                max_tokens=max_tokens_val,
+            )
+            output_text = response.choices[0].message.content
         field_map   = {"mom": "mom", "summary": "summary", "key_points": "key_points"}
         field       = field_map[output_type]
 
