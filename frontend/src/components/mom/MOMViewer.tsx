@@ -215,6 +215,7 @@ function iconReferences(document: MoMDocumentData) {
   const icons: Array<{ name: PhosphorIconName; weight: PhosphorWeight }> = [
     { name: "file-text", weight: "regular" },
     { name: "calendar-blank", weight: "regular" },
+    { name: "user-circle", weight: "regular" },
     { name: "users", weight: "regular" },
     { name: "clock", weight: "regular" },
     { name: "target", weight: "duotone" },
@@ -232,6 +233,143 @@ function iconReferences(document: MoMDocumentData) {
     }
   }
   return icons;
+}
+
+interface PdfExportPage {
+  page: HTMLDivElement;
+  main: HTMLElement;
+  topics: HTMLDivElement;
+}
+
+function getRequiredElement(root: ParentNode, selector: string): HTMLElement {
+  const element = root.querySelector<HTMLElement>(selector);
+  if (!element) throw new Error(`PDF export could not find ${selector}.`);
+  return element;
+}
+
+function buildPdfPages(sheet: HTMLElement): {
+  element: HTMLDivElement;
+  width: number;
+  height: number;
+} {
+  const sourceDocument = getRequiredElement(
+    sheet,
+    ".mom-doc--pdf:not(.mom-doc--pdf-desktop)",
+  );
+  const sourceMain = getRequiredElement(sourceDocument, ".mom-doc__main");
+  const sourceSummary = getRequiredElement(sourceMain, ".mom-doc__summary");
+  const sourceTopics = getRequiredElement(sourceMain, ".mom-doc__topics");
+  const sourceFooter = getRequiredElement(sourceMain, ".mom-doc__footer");
+  const topicElements = Array.from(sourceTopics.children).filter(
+    (child): child is HTMLElement => child instanceof HTMLElement,
+  );
+  const headerSelectors = [
+    ".mom-doc__topbar",
+    ".mom-doc__hero",
+    ".mom-doc__meeting-details",
+    ".mom-doc__greeting",
+  ];
+  const headerElements = headerSelectors.map((selector) =>
+    getRequiredElement(sourceDocument, selector),
+  );
+  const exportRoot = document.createElement("div");
+  exportRoot.className = "mom-doc__pdf-pages";
+  exportRoot.style.position = "fixed";
+  exportRoot.style.left = "-10000px";
+  exportRoot.style.top = "0";
+  document.body.appendChild(exportRoot);
+
+  const createPage = (includeHeader: boolean): PdfExportPage => {
+    const page = document.createElement("div");
+    page.className = "mom-doc__pdf-page";
+
+    const pageDocument = sourceDocument.cloneNode(false) as HTMLElement;
+    pageDocument.classList.remove("mom-doc--pdf-desktop");
+    if (includeHeader) {
+      headerElements.forEach((header) =>
+        pageDocument.appendChild(header.cloneNode(true)),
+      );
+    }
+
+    const layout = document.createElement("div");
+    layout.className = "mom-doc__layout";
+    const main = document.createElement("main");
+    main.className = "mom-doc__main";
+    const topics = document.createElement("div");
+    topics.className = "mom-doc__topics";
+    main.appendChild(topics);
+    layout.appendChild(main);
+    pageDocument.appendChild(layout);
+    page.appendChild(pageDocument);
+    exportRoot.appendChild(page);
+    return { page, main, topics };
+  };
+
+  const fitsPage = (page: HTMLDivElement, content: HTMLElement) => {
+    const pageRect = page.getBoundingClientRect();
+    const bottomPadding = Number.parseFloat(
+      window.getComputedStyle(page).paddingBottom,
+    );
+    return (
+      content.getBoundingClientRect().bottom <=
+      pageRect.bottom - bottomPadding + 1
+    );
+  };
+
+  try {
+    let currentPage = createPage(true);
+    const summary = sourceSummary.cloneNode(true) as HTMLElement;
+    currentPage.main.insertBefore(summary, currentPage.topics);
+    if (!fitsPage(currentPage.page, summary)) {
+      summary.remove();
+      currentPage = createPage(false);
+      currentPage.main.insertBefore(summary, currentPage.topics);
+      if (!fitsPage(currentPage.page, summary)) {
+        throw new Error("The meeting summary is too large to fit on one PDF page.");
+      }
+    }
+
+    for (const sourceTopic of topicElements) {
+      const topic = sourceTopic.cloneNode(true) as HTMLElement;
+      currentPage.topics.appendChild(topic);
+      if (fitsPage(currentPage.page, topic)) continue;
+
+      topic.remove();
+      currentPage = createPage(false);
+      currentPage.topics.appendChild(topic);
+      if (!fitsPage(currentPage.page, topic)) {
+        topic.classList.add("mom-doc__topic--pdf-compact");
+        if (!fitsPage(currentPage.page, topic)) {
+          const title = topic.querySelector("h2")?.textContent?.trim();
+          throw new Error(
+            `The section${title ? ` "${title}"` : ""} is too long to fit on one PDF page.`,
+          );
+        }
+      }
+    }
+
+    const footer = sourceFooter.cloneNode(true) as HTMLElement;
+    currentPage.main.appendChild(footer);
+    if (!fitsPage(currentPage.page, footer)) {
+      footer.remove();
+      currentPage = createPage(false);
+      currentPage.main.appendChild(footer);
+      if (!fitsPage(currentPage.page, footer)) {
+        throw new Error("The meeting sign-off is too large to fit on one PDF page.");
+      }
+    }
+
+    const width = exportRoot.scrollWidth;
+    const height = exportRoot.scrollHeight;
+    exportRoot.style.removeProperty("position");
+    exportRoot.style.removeProperty("left");
+    exportRoot.style.removeProperty("top");
+    exportRoot.remove();
+    return { element: exportRoot, width, height };
+  } catch (error) {
+    exportRoot.remove();
+    throw error;
+  }
 }
 
 export function MOMViewer({
@@ -264,12 +402,30 @@ export function MOMViewer({
   const exportPDF = useCallback(async () => {
     const element = pdfContentRef.current;
     if (!element || !parsed) return;
+    let exportLayout: ReturnType<typeof buildPdfPages> | undefined;
     setIsGeneratingPDF(true);
     setIsExportingPDF(true);
     try {
       const { default: html2pdf } = await import("html2pdf.js");
       await preloadPhosphorIcons(iconReferences(parsed));
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await new Promise<void>((resolve, reject) => {
+        let attempts = 0;
+        const waitForExportLayout = () => {
+          if (
+            element.classList.contains("mom-doc__pdf-sheet--export") &&
+            element.querySelector(".mom-doc--pdf:not(.mom-doc--pdf-desktop)")
+          ) {
+            resolve();
+          } else if (attempts++ >= 60) {
+            reject(new Error("PDF export layout did not become ready."));
+          } else {
+            requestAnimationFrame(waitForExportLayout);
+          }
+        };
+        waitForExportLayout();
+      });
+      await document.fonts.ready;
+      exportLayout = buildPdfPages(element);
       const options = {
         margin: 0,
         filename: `${meeting.context || "Meeting"}-${formatIST(meeting.date_time, "filename")}.pdf`,
@@ -281,23 +437,25 @@ export function MOMViewer({
           logging: false,
           scrollY: 0,
           scrollX: 0,
-          windowHeight: element.scrollHeight,
-          windowWidth: element.scrollWidth,
+          windowHeight: exportLayout.height,
+          windowWidth: exportLayout.width,
         },
         jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-        pagebreak: {
-          mode: ["css", "legacy"],
-          avoid: ".mom-doc__topic,.mom-doc__keypoint",
-        },
+        pagebreak: { mode: [] },
       };
       await html2pdf()
         .set(options)
-        .from(element)
+        .from(exportLayout.element)
         .save();
     } catch (error) {
       console.error("PDF generation error:", error);
-      toast.error("Could not export this MoM as a PDF. Please try again.");
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Could not export this MoM as a PDF. Please try again.",
+      );
     } finally {
+      exportLayout?.element.remove();
       setIsExportingPDF(false);
       setIsGeneratingPDF(false);
     }
@@ -346,7 +504,7 @@ export function MOMViewer({
 
   return (
     <div className="mx-auto w-full max-w-screen-2xl">
-      <div className="mb-8 flex items-center justify-between gap-4">
+      <div className="mb-1 flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Minutes of Meeting</h1>
           <p className="mt-0.5 text-sm text-gray-500">

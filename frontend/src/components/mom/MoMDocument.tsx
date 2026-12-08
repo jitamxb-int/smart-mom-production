@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { getPhosphorIconForLabel } from "./phosphorIcons";
 import { InlineText, PhosphorIcon } from "./MoMSections";
@@ -93,17 +94,6 @@ const meetingTypes = new Set([
   "other",
 ]);
 
-const meetingTypeLabels: Record<string, string> = {
-  product: "Product strategy",
-  sales_client: "Sales / client",
-  engineering: "Engineering",
-  hr_recruitment: "Recruitment",
-  finance_legal: "Finance / legal",
-  review_retro: "Review / retrospective",
-  internal_sync: "Internal meeting",
-  other: "General meeting",
-};
-
 export function getSidebarSectionTitle(title: string): string {
   const words = title.trim().split(/\s+/).slice(0, 3);
   while (words.length > 1 && /^(and|or|&)$/i.test(words[words.length - 1].replace(/[.,;:]$/, ""))) {
@@ -132,7 +122,7 @@ function groupMoMRows(rows: MoMRow[]): MoMPointGroup[] {
   return groups;
 }
 
-function formatPdfDate(date: string): string {
+function formatMeetingDate(date: string): string {
   const match = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(date.trim());
   if (!match) return date;
 
@@ -148,11 +138,12 @@ function formatPdfDate(date: string): string {
     return date;
   }
 
-  const monthName = new Intl.DateTimeFormat("en", {
-    month: "long",
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
     timeZone: "UTC",
   }).format(parsed);
-  return `${monthName} ${day}, ${year}`;
 }
 
 export function MoMDocument({
@@ -192,125 +183,116 @@ export function MoMDocument({
       lang="en"
     >
       <header className="mom-doc__topbar">
-        <div className="mom-doc__brand">
-          <span className="mom-doc__brand-mark">
-            <PhosphorIcon name="file-text" weight="regular" />
-          </span>
-          <span>{document.signoff.generator}</span>
-          <span className="mom-doc__brand-separator" aria-hidden="true">/</span>
-          <span className="mom-doc__brand-caption">Meeting notes</span>
-        </div>
         <div className="mom-doc__topbar-meta">
-          {!pdfMode && (
-            <button
-              type="button"
-              className="mom-doc__rail-toggle"
-              aria-controls="mom-section-nav"
-              aria-expanded={showSectionsSidebar}
-              onClick={() => setShowSectionsSidebar((visible) => !visible)}
-            >
-              {showSectionsSidebar ? "Hide sections" : "Show sections"}
-            </button>
-          )}
-          <span className="mom-doc__type-chip">{meetingType.replace("_", " ")}</span>
-          <span className="mom-doc__topbar-date">{document.meta.date}</span>
+          <span className="mom-doc__document-label">Minutes of Meeting</span>
         </div>
       </header>
 
+      <header className="mom-doc__hero">
+        <div className="mom-doc__hero-content">
+          <p className="mom-doc__hero-eyebrow">{document.header.eyebrow}</p>
+          <h1>{document.header.title}</h1>
+          <p className="mom-doc__tagline">{document.header.tagline}</p>
+        </div>
+        <div className="mom-doc__brand-mark">
+          <Image
+            src="/int-logo-mark.png"
+            alt="INT logo"
+            width={112}
+            height={112}
+            priority
+            className="mom-doc__brand-logo"
+          />
+        </div>
+      </header>
+
+      <section className="mom-doc__meeting-details" aria-label="Meeting details">
+        <dl>
+          <div className="mom-doc__meeting-detail">
+            <dt>
+              <span className="mom-doc__detail-icon">
+                <PhosphorIcon name="calendar-blank" weight="regular" />
+              </span>
+              <span>Date</span>
+            </dt>
+            <dd>
+              {formatMeetingDate(document.meta.date)}
+              {document.meta.time ? `, ${document.meta.time}` : ""}
+            </dd>
+          </div>
+          <div className="mom-doc__meeting-detail">
+            <dt>
+              <span className="mom-doc__detail-icon">
+                <PhosphorIcon name="user-circle" weight="regular" />
+              </span>
+              <span>Chaired by</span>
+            </dt>
+            <dd>{authorName?.trim() || "Not specified"}</dd>
+          </div>
+          <div className="mom-doc__meeting-detail">
+            <dt>
+              <span className="mom-doc__detail-icon">
+                <PhosphorIcon name="users" weight="regular" />
+              </span>
+              <span>Attendees</span>
+            </dt>
+            <dd>{document.meta.participants || "Not specified"}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <p className="mom-doc__greeting">
+        <InlineText text={document.greeting} />
+      </p>
+
       <div className={`mom-doc__layout${showSectionsSidebar ? "" : " mom-doc__layout--no-rail"}`}>
         <nav
-          id="mom-section-nav"
           className="mom-doc__rail"
           aria-label="On this page"
-          hidden={!showSectionsSidebar}
         >
-          <p className="mom-doc__rail-title">On this page</p>
-          <a
-            href="#mom-summary"
-            className={activeSection === "mom-summary" ? "is-active" : ""}
-            aria-current={activeSection === "mom-summary" ? "location" : undefined}
+          <button
+            type="button"
+            className="mom-doc__rail-toggle"
+            aria-controls="mom-section-links"
+            aria-expanded={showSectionsSidebar}
+            onClick={() => setShowSectionsSidebar((visible) => !visible)}
           >
-            <span className="mom-doc__rail-dot" />
-            Summary
-          </a>
-          {document.sections.map((section, index) => {
-            const id = `mom-section-${index + 1}`;
-            return (
+            {showSectionsSidebar ? "Hide sections" : "Show sections"}
+          </button>
+          <div
+            id="mom-section-links"
+            className="mom-doc__rail-links"
+            hidden={!showSectionsSidebar}
+          >
+              <p className="mom-doc__rail-title">On this page</p>
               <a
-                href={`#${id}`}
-                key={id}
-                className={activeSection === id ? "is-active" : ""}
-                aria-label={section.title}
-                aria-current={activeSection === id ? "location" : undefined}
-                title={section.title}
+                href="#mom-summary"
+                className={activeSection === "mom-summary" ? "is-active" : ""}
+                aria-current={activeSection === "mom-summary" ? "location" : undefined}
               >
                 <span className="mom-doc__rail-dot" />
-                {getSidebarSectionTitle(section.title)}
+                Summary
               </a>
-            );
-          })}
+              {document.sections.map((section, index) => {
+                const id = `mom-section-${index + 1}`;
+                return (
+                  <a
+                    href={`#${id}`}
+                    key={id}
+                    className={activeSection === id ? "is-active" : ""}
+                    aria-label={section.title}
+                    aria-current={activeSection === id ? "location" : undefined}
+                    title={section.title}
+                  >
+                    <span className="mom-doc__rail-dot" />
+                    {getSidebarSectionTitle(section.title)}
+                  </a>
+                );
+              })}
+          </div>
         </nav>
 
         <main className="mom-doc__main">
-          {pdfMode && (
-            <header className="mom-doc__pdf-heading">
-              <p className="mom-doc__pdf-eyebrow">
-                Meeting | {formatPdfDate(document.meta.date)}
-                {document.meta.time ? ` at ${document.meta.time}` : ""} | {document.signoff.generator}
-              </p>
-              <h1>Minutes of Meeting</h1>
-              <p><strong><em>{document.header.title}</em></strong></p>
-              <div className="mom-doc__pdf-rule" aria-hidden="true" />
-              <dl className="mom-doc__pdf-meta" aria-label="Meeting details">
-                <div>
-                  <dt>Date &amp; Time</dt>
-                  <dd>
-                    {formatPdfDate(document.meta.date)}
-                    {document.meta.time ? ` at ${document.meta.time}` : ""}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Project / Meeting Type</dt>
-                  <dd>{meetingTypeLabels[meetingType]}</dd>
-                </div>
-                {document.meta.participants && (
-                  <div>
-                    <dt>Participants</dt>
-                    <dd>{document.meta.participants}</dd>
-                  </div>
-                )}
-              </dl>
-            </header>
-          )}
-          <header className="mom-doc__hero">
-            <div className="mom-doc__hero-content">
-              <h1>{document.header.title}</h1>
-              <p className="mom-doc__tagline">{document.header.tagline}</p>
-              <div className="mom-doc__meta-chips" aria-label="Meeting details">
-                <span className="mom-doc__meta-chip">
-                  <PhosphorIcon name="calendar-blank" weight="regular" />
-                  {document.meta.date}
-                </span>
-                {document.meta.time && (
-                  <span className="mom-doc__meta-chip">
-                    <PhosphorIcon name="clock" weight="regular" />
-                    {document.meta.time}
-                  </span>
-                )}
-                {document.meta.participants && (
-                  <span className="mom-doc__meta-chip">
-                    <PhosphorIcon name="users" weight="regular" />
-                    {document.meta.participants}
-                  </span>
-                )}
-              </div>
-            </div>
-          </header>
-
-          <p className="mom-doc__greeting">
-            <InlineText text={document.greeting} />
-          </p>
-
           <section
             className="mom-doc__summary"
             id="mom-summary"

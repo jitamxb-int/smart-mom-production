@@ -679,7 +679,7 @@ export default function MeetingDetailPage() {
                 </button>
               ))}
             </div>
-            <div className="p-5">
+            <div className={activeTab === "mom" ? "px-5 pb-5 pt-0" : "p-5"}>
               <TabContent
                 meeting={meeting} activeTab={activeTab}
                 currentUserName={currentUserName}
