@@ -30,7 +30,6 @@ export default function MeetingDetailPage() {
   const queryClient = useQueryClient();
   const dispatch    = useAppDispatch();
   const role        = useAppSelector(s => s.session.role);
-  const currentUserName = useAppSelector(s => s.session.user?.name);
 
   const [activeTab,     setActiveTab]     = useState<Tab>("mom");
   const [isDownloading, setIsDownloading] = useState(false);
@@ -455,7 +454,7 @@ export default function MeetingDetailPage() {
   const showGenerateButton  = isTranscriptReady && !diagramIsGenerating && diagramStatus?.status !== "ready";
 
   return (
-    <div className="p-4 sm:p-6 max-w-screen-2xl mx-auto">
+    <div className="p-4 sm:p-6 max-w-5xl mx-auto">
 
       {/* ── Delete confirmation modal ── */}
       {showDeleteConfirm && (
@@ -666,7 +665,7 @@ export default function MeetingDetailPage() {
       <div className="space-y-6">
         {/* ── Transcript + AI outputs ── */}
         {isTranscriptReady ? (
-          <div className="bg-white border border-gray-200 rounded-xl overflow-clip">
+          <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
             <div className="flex border-b border-gray-200 bg-gray-50 overflow-x-auto">
               {tabs.map(({ key, label, icon: Icon }) => (
                 <button key={key} onClick={() => setActiveTab(key)}
@@ -682,7 +681,6 @@ export default function MeetingDetailPage() {
             <div className="p-5">
               <TabContent
                 meeting={meeting} activeTab={activeTab}
-                currentUserName={currentUserName}
                 onGenerateMom={handleGenerateMom}
                 onGenerateSummary={() => generateSummaryMutation.mutate()}
                 onGenerateKeyPoints={() => generateKeyPointsMutation.mutate()}
@@ -822,13 +820,12 @@ export default function MeetingDetailPage() {
 
 // ─── Tab Content ──────────────────────────────────────────────────────────────
 function TabContent({
-  meeting, activeTab, currentUserName,
+  meeting, activeTab,
   onGenerateMom, onGenerateSummary, onGenerateKeyPoints,
   generatingMom, generatingSummary, generatingKeyPoints,
   speakerNames, setSpeakerNames, isEditingSpeakers, setIsEditingSpeakers, saveSpeakerNamesMutation,
 }: {
   meeting: Meeting; activeTab: Tab;
-  currentUserName?: string;
   onGenerateMom: () => void; onGenerateSummary: () => void; onGenerateKeyPoints: () => void;
   generatingMom: boolean; generatingSummary: boolean; generatingKeyPoints: boolean;
   speakerNames: Record<string, string>;
@@ -861,14 +858,7 @@ function TabContent({
         </div>
       );
     }
-    return (
-      <MOMViewer
-        meeting={meeting}
-        authorName={currentUserName}
-        onRegenerate={onGenerateMom}
-        regenerating={generatingMom}
-      />
-    );
+    return <MOMViewer meeting={meeting} onRegenerate={onGenerateMom} regenerating={generatingMom} />;
   }
 
   // Transcript Tab

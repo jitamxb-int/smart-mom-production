@@ -29,12 +29,6 @@ from app.models.serializers import serialize_meeting
 from app.core.config import settings
 from app.core.s3_utils import build_audio_s3_key
 from app.core.storage import get_storage
-from app.routes.mom_generation import (
-    build_mom_prompt,
-    format_mom_date,
-    generate_validated_mom_output,
-    resolve_participant_names,
-)
 import logging
 from bson import ObjectId
 
@@ -802,8 +796,7 @@ async def trigger_generation(
     # Extract meeting metadata for MoM generation
     context = meeting.get("context", "N/A")
     attendees = meeting.get("attendees", [])
-    participant_names = resolve_participant_names(attendees, segments)
-    attendees_str = ", ".join(participant_names) if participant_names else "N/A"
+    attendees_str = ", ".join(attendees) if attendees else "N/A"
     date_time = meeting.get("date_time", "")
 
     # Format date for display (stored as IST, display as-is)
@@ -1098,6 +1091,125 @@ async def trigger_generation(
             )
 
     PROMPTS = {
+    "mom": (
+        "You are a senior business analyst and corporate documentation specialist with deep expertise in producing formal, board-ready Minutes of Meeting (MoM) documents.\n\n"
+        "Your task is to transform the provided meeting transcript into a precise, professional MoM document that strictly follows the structural template defined below — no deviations, no omissions, no invented content.\n\n"
+
+        "OUTPUT FORMAT (Follow this EXACTLY):\n\n"
+
+        "---\n\n"
+        "MOM — Meeting | " + date_str + " | Smart MoM\n\n"
+        "# MINUTES OF MEETING\n"
+        "## " + context + "\n"
+        "### " + date_str + " | Smart MoM | General\n\n"
+
+        "| Field              | Details                                                                 |\n"
+        "|--------------------|-------------------------------------------------------------------------|\n"
+        "| Date               | " + date_str + " at " + time_str + "                                     |\n"
+        "| Title              | " + context + "                                                          |\n"
+        "| Project / Meeting Type | (Extract from transcript)                                           |\n"
+        "| Participants       | " + attendees_str + "                                                    |\n"
+        "| Topics Covered     | (Extract from transcript)                                               |\n\n"
+
+        "---\n\n"
+        "## 1. AGENDA\n\n"
+        "- {Agenda item 1: describe the purpose of each discussion topic as a clear, outcome-oriented statement}\n"
+        "- {Agenda item 2}\n"
+        "- {Agenda item 3}\n"
+        "- {Continue for all identifiable agenda items from the transcript}\n\n"
+
+        "---\n\n"
+        "## 2. DISCUSSION SUMMARY\n\n"
+        "### 2.1 {First Major Topic Title — Descriptive, Noun-Phrase Format}\n\n"
+        "{Opening sentence summarising the nature and tone of this discussion in 1-2 sentences.}\n\n"
+        "- {Specific discussion point — factual, attributed where possible}\n"
+        "- {Specific discussion point — include any data, dates, names, or decisions referenced}\n"
+        "- {Specific discussion point — note concerns, reactions, or positions taken by participants}\n"
+        "- {Continue with all substantive points raised under this topic}\n\n"
+        "### 2.2 {Second Major Topic Title}\n\n"
+        "{Opening summary sentence.}\n\n"
+        "- {Discussion point}\n"
+        "- {Discussion point}\n"
+        "- {Continue...}\n\n"
+        "### 2.{N} {Nth Major Topic Title}\n\n"
+        "{Continue for all major discussion areas covered in the transcript.}\n\n"
+
+        "---\n\n"
+        "## 3. DECISIONS MADE\n\n"
+        "- {Decision 1 — state clearly what was agreed, resolved, or committed to. Be specific and unambiguous.}\n"
+        "- {Decision 2}\n"
+        "- {Decision 3}\n"
+        "- {Continue for all firm decisions reached during the meeting}\n\n"
+
+        "---\n\n"
+        "## 4. ACTION ITEMS\n\n"
+        "| # | Action Item | Owner | Priority | Status |\n"
+        "|---|-------------|-------|----------|--------|\n"
+        "| 1 | {Specific, verb-led action — what must be done, by whom, and toward what outcome} | {Name / Role} | {Immediate / High / Medium / Low} | {Open / In Progress / Closed / TBD} |\n"
+        "| 2 | {Next action item} | {Owner} | {Priority} | {Status} |\n"
+        "| 3 | {Continue for all action items derived from the transcript} | | | |\n\n"
+
+        "---\n\n"
+        "## 5. OPEN ISSUES & UNRESOLVED ITEMS\n\n"
+        "| # | Open Issue / Unresolved Item | Context & Risk |\n"
+        "|---|------------------------------|----------------|\n"
+        "| 1 | {Concise label for the issue} | {1-2 sentences: what the issue is, why it matters, and what risk it poses if unresolved} |\n"
+        "| 2 | {Next issue} | {Context & risk} |\n"
+        "| 3 | {Continue for all unresolved or pending items} | |\n\n"
+
+        "---\n\n"
+        "## 6. NEXT STEPS\n\n"
+        "- {Next step 1 — specific, actionable, owned where possible}\n"
+        "- {Next step 2}\n"
+        "- {Next step 3}\n"
+        "- {Continue for all agreed next steps and follow-up actions}\n\n"
+
+        "---\n\n"
+        "## 7. MOOD OF THE CLIENT/STAKEHOLDER\n\n"
+        "- {Analyse each speaker’s tone, sentiment, and intent based strictly on their statements in the transcript}\n"
+        "- {Identify and describe the emotional or professional stance of key participants (e.g., positive, concerned, neutral, frustrated, confident)}\n"
+        "- {Highlight any notable shifts in mood during the meeting and attribute them where possible}\n"
+        "- {Do not infer beyond what is reasonably supported by the transcript; avoid speculation}\n\n"
+
+        "---\n\n"
+        "## 8. OUT OF SCOPE DISCUSSION\n\n"
+        "- {Analyse the overall meeting context and identify any discussions that deviate from the primary agenda or stated objectives}\n"
+        "- {List any such out-of-scope topics with brief context}\n"
+        "- {Clearly distinguish between relevant extensions and truly unrelated discussions}\n"
+        "- {If no such discussion exists, explicitly state: 'No out-of-scope discussions identified'}\n\n"
+
+        "---\n\n"
+        "*Note: This MoM captures the key discussion points from the meeting transcript provided. "
+        "Any items deliberately excluded by the participants have been respected and omitted from this record. "
+        "Speaker attribution follows the actual speaker names from the transcript.*\n\n"
+        "*End of Minutes | " + date_str + " | Smart MoM | Confidential*\n\n"
+        "---\n\n"
+
+        "CRITICAL RULES — FOLLOW BEFORE GENERATING OUTPUT:\n\n"
+        "FIDELITY RULES:\n"
+        "1. Never fabricate — only include information explicitly stated or clearly implied in the transcript. Use [Not mentioned] or [To be confirmed] for genuinely missing fields.\n"
+        "2. Do not summarise away specifics — preserve names, numbers, dates, product names, and verbatim decisions where they appear in the transcript.\n"
+        "3. Attribute correctly — when a speaker makes a specific point, decision, or commitment, attribute it to them by name and role (e.g., 'Ranjit noted that...' or 'Anindya confirmed...').\n\n"
+        "STRUCTURAL RULES:\n"
+        "4. Follow the exact section numbering and heading hierarchy shown above — do not rename, reorder, or collapse sections.\n"
+        "5. The metadata block must be rendered as a two-column Markdown table.\n"
+        "6. Action Items and Open Issues must be rendered as properly formatted Markdown tables — no prose substitutes.\n"
+        "7. The header line (MOM — ... | ... | ...) must appear as the very first line of the output.\n\n"
+        "TONE & STYLE RULES:\n"
+        "8. Use formal, third-person corporate prose — no first-person narration, no casual language.\n"
+        "9. Action items must begin with a verb in the infinitive form (e.g., 'Review...', 'Share...', 'Schedule...').\n"
+        "10. Discussion points must be specific and atomic — one idea per bullet, no compound statements.\n"
+        "11. Open Issues must include both a concise label and a risk-framed contextual explanation.\n"
+        "12. The Topics Covered field in the metadata must use · (middle dot) as a separator.\n\n"
+        "PRIORITY & STATUS VOCABULARY:\n"
+        "- Priority values: Immediate | High | Medium | Low\n"
+        "- Status values: Open | In Progress | Closed | TBD | Deferred\n\n"
+        "Now generate the complete MoM document following the format and rules above. Begin immediately with the header line.\n\n"        f"Transcript:\n{transcript_text}\n\n"
+        f"Meeting Title: {context}\n"
+        f"Participants: {attendees_str}\n"
+        f"Date: {date_str}\n"
+        f"Time: {time_str}"
+    ),
     "summary": (
         "Provide a concise executive summary (3-5 sentences) of the following meeting:\n\n"
         f"Transcript:\n{transcript_text}\n\nContext: {context}"
@@ -1108,17 +1220,7 @@ async def trigger_generation(
     ),
 }
 
-    if output_type == "mom":
-        mom_date = format_mom_date(date_str)
-        prompt = build_mom_prompt(
-            transcript=transcript_text,
-            context=context,
-            attendees=attendees_str,
-            date=mom_date,
-            time=time_str,
-        )
-    else:
-        prompt = PROMPTS[output_type]
+    prompt = PROMPTS[output_type]
 
     try:
         from openai import OpenAI
@@ -1132,39 +1234,22 @@ async def trigger_generation(
 
         client = OpenAI(**client_kwargs)
 
-        if output_type == "mom":
-            output_text = generate_validated_mom_output(
-                client,
-                prompt,
-                model="gpt-5.4-mini",
-                token_limit=15000,
-                token_parameter="max_completion_tokens",
-                expected_date=mom_date,
-                participants=attendees_str if attendees_str != "N/A" else None,
-                time=time_str if time_str != "N/A" else None,
-            )
-        else:
-            response = client.chat.completions.create(
-                model="gpt-5.4-mini",
-                messages=[{"role": "user", "content": prompt}],
-                max_completion_tokens=2000,
-            )
-            logger.info(
-                "OpenAI response structure: id=%s, choices_count=%s",
-                response.id,
-                len(response.choices) if response.choices else 0,
-            )
-            output_text = None
-            if response and response.choices:
-                choice = response.choices[0]
-                logger.info("Choice: finish_reason=%s, index=%s", choice.finish_reason, choice.index)
-                output_text = choice.message.content
-                logger.info(
-                    "Content extracted: is_null=%s, is_empty=%s, length=%s",
-                    output_text is None,
-                    output_text == "" if output_text else "N/A",
-                    len(output_text) if output_text else 0,
-                )
+        response = client.chat.completions.create(
+            model="gpt-5.4-mini",
+            messages=[{"role": "user", "content": prompt}],
+            max_completion_tokens=15000 if output_type == "mom" else 2000,
+        )
+
+        # Log the full response structure for debugging
+        logger.info(f"OpenAI response structure: id={response.id}, choices_count={len(response.choices) if response.choices else 0}")
+
+        # Safely extract content with proper error handling
+        output_text = None
+        if response and response.choices and len(response.choices) > 0:
+            choice = response.choices[0]
+            logger.info(f"Choice: finish_reason={choice.finish_reason}, index={choice.index}")
+            output_text = choice.message.content
+            logger.info(f"Content extracted: is_null={output_text is None}, is_empty={output_text == '' if output_text else 'N/A'}, length={len(output_text) if output_text else 0}")
 
         # Check if we got a valid response
         if not output_text or len(output_text.strip()) == 0:
