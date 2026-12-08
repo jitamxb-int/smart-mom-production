@@ -164,6 +164,7 @@ function MetaForm({ meta, onChange, disabled, metaError, audioDevices, selectedD
           ))}
         </select>
       </div>
+      {/* Google Meet URL (optional - bot joins automatically)
       <div>
         <label className="block text-xs font-semibold text-gray-600 mb-1.5">
           Google Meet URL <span className="text-gray-400 font-normal">(optional — bot joins automatically)</span>
@@ -178,6 +179,7 @@ function MetaForm({ meta, onChange, disabled, metaError, audioDevices, selectedD
             className="flex-1 border border-gray-200 rounded-r-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:bg-gray-50 disabled:text-gray-400 transition-colors" />
         </div>
       </div>
+      */}
       {metaError && (
         <div className="flex items-start gap-2 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-700">
           <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" /> {metaError}
@@ -1325,6 +1327,7 @@ export function RecordClient(props: {
           )}
         </div>
 
+        {/* Tips for best results
         {(state === "idle" || state === "error") && (
           <div className="mt-4 p-4 bg-white border border-gray-200 rounded-xl shadow-sm">
             <p className="text-xs font-semibold text-gray-600 flex items-center gap-2 mb-2">
@@ -1339,6 +1342,7 @@ export function RecordClient(props: {
             </ul>
           </div>
         )}
+        */}
         {state === "error" && (
           <button onClick={resetForm}
             className="mt-4 w-full flex items-center justify-center gap-2 py-3 border border-gray-300 rounded-xl text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
@@ -1355,4 +1359,3 @@ export function RecordClient(props: {
     </div>
   );
 }
-
