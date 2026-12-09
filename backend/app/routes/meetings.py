@@ -1219,7 +1219,7 @@ async def get_audio_url(
 
     import time, base64, urllib.parse
     exp     = int(time.time()) + 3600
-    payload = f"{meeting_id}:{current_user['user_id']}:{exp}"
+    payload = f"{meeting_id}:{str(meeting['user_id'])}:{exp}"
     sig     = hmac.new(
         settings.jwt_secret.encode(),
         payload.encode(),
@@ -1289,7 +1289,7 @@ async def download_audio(
     if not meeting:
         raise HTTPException(status_code=404, detail={"code": "MEETING_NOT_FOUND"})
 
-    meeting_user = meeting.get("user_id", "")
+    meeting_user = str(meeting.get("user_id", ""))
     if tok_user_id != meeting_user:
         raise HTTPException(status_code=403, detail={"code": "FORBIDDEN"})
 
